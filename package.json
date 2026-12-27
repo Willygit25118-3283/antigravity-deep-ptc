@@ -1,0 +1,38 @@
+{
+  "name": "antigravity-deep-ptc",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Deep PTC for Google Antigravity — MCP App conversation cards, task cards, project cards, hooks.json execution gate & context injection, and aux_pane board, ported from dsh-deep-ptc-mode.",
+  "keywords": [
+    "antigravity",
+    "google-antigravity",
+    "deep-ptc",
+    "mcp",
+    "mcp-apps",
+    "plugin",
+    "task-cards",
+    "project-cards",
+    "hooks"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node scripts/build.mjs && node scripts/test.mjs",
+    "test:unit": "node --test test/cards.test.mjs test/server.test.mjs test/tasks.test.mjs test/projects.test.mjs test/hooks-board.test.mjs",
+    "test:ui": "node --test test/ui.test.mjs",
+    "validate": "agy plugin validate plugin --strict"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/ext-apps": "^2.0.4",
+    "@modelcontextprotocol/server": "^2.5.0",
+    "zod": "^4.2.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

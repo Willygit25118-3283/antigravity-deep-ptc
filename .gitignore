@@ -1,0 +1,12 @@
+node_modules/
+.npm-cache/
+test/tmp/
+.agents/plugins/
+plugin/server/index.mjs
+plugin/hooks/handler.mjs
+plugin/ui/card.html
+plugin/ui/board.html
+artifacts/
+*.log
+.DS_Store
+Thumbs.db

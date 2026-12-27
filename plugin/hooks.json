@@ -1,0 +1,23 @@
+{
+  "deep-ptc-gate": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node hooks/handler.mjs pre-tool-use",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node hooks/handler.mjs pre-invocation",
+        "timeout": 5
+      }
+    ]
+  }
+}

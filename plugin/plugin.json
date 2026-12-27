@@ -1,0 +1,24 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "deep-ptc",
+  "displayName": "Deep PTC",
+  "version": "0.4.0",
+  "description": "Deep PTC for Antigravity: question and display cards, task cards with user confirmation, and project cards with user-approved settings and feature/requirement records, ported from dsh-deep-ptc-mode.",
+  "logo": "assets/logo.svg",
+  "license": "MIT",
+  "keywords": [
+    "deep-ptc",
+    "cards",
+    "task-cards",
+    "project-cards",
+    "questions",
+    "approval",
+    "mcp-apps",
+    "deepseek-harness"
+  ],
+  "suggestedPrompts": [
+    "Use the Deep PTC ask_user card to ask me which plan to use.",
+    "Create a task card for my next request and wait for me to confirm it.",
+    "Read my project cards and propose a setting change for me to approve."
+  ]
+}

@@ -1,0 +1,9 @@
+# NOTICE
+
+This project ports card schemas, validation rules, message formats and skill guidance from
+Deep PTC for DeepSeek Harness (dsh-deep-ptc-mode) version 2.9.1,
+https://github.com/lishize20040802-rgb/dsh-deep-ptc-mode,
+MIT License, Copyright (c) 2026 lishize20040802-rgb.
+
+The port adds the Antigravity plugin packaging, an MCP Apps card UI and the Antigravity-specific
+waiting/receipt workflow. The MIT license text is reproduced in LICENSE.
