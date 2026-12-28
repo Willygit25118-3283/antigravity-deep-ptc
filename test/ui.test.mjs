@@ -792,3 +792,60 @@ uiTest('batch 2/3 UI: per-item notes, selective adjust ticks, table filter/sort,
     await ctx.cleanup();
   }
 });
+
+uiTest('board shows persistence warning banner and surfaces config save error', async t => {
+  const tmpDir = await makeTempDir('board-persist-');
+  const blockingFile = path.join(tmpDir, 'not-a-dir');
+  fs.writeFileSync(blockingFile, 'blocker', 'utf8');
+  const boardHtml = path.join(root, 'plugin', 'ui', 'board.html');
+  const ctx = await connect({ dataDir: blockingFile, uiPath: path.join(root, 'plugin', 'ui', 'card.html') });
+  let boardHost;
+  const oldRoute = httpServer.listeners('request')[0];
+  try {
+    const res = await ctx.client.callTool({ name: 'open_board', arguments: {} });
+    assert.ok(!res.isError, textOf(res));
+    assert.equal(res.structuredContent.board.persistence.ok, false);
+    httpServer.removeAllListeners('request');
+    httpServer.on('request', async (req, resp) => {
+      if ((req.url ?? '').split('?')[0] === '/card.html') {
+        resp.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+        resp.end(await fsp.readFile(boardHtml, 'utf8'));
+        return;
+      }
+      oldRoute(req, resp);
+    });
+    const ctxBrowser = browserInfo.browser.contexts()[0] ?? await browserInfo.browser.newContext();
+    const page = await ctxBrowser.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    const transport = new PageTransport(page);
+    await page.exposeFunction('__dpToHost', message => transport.onmessage?.(message));
+    await page.goto(baseUrl + '/');
+    const bridge = new AppBridge(ctx.client, { name: 'Board Persist Host', version: '1.0.0' }, {
+      serverTools: {}, message: { text: {} },
+    }, { hostContext: { theme: 'dark', platform: 'web', styles: { variables: {} } } });
+    bridge.onmessage = async () => ({});
+    const init = new Promise(resolve => { bridge.oninitialized = resolve; });
+    await bridge.connect(transport);
+    await page.evaluate(() => { document.getElementById('app').src = '/card.html'; });
+    await init;
+    await bridge.sendToolResult(res);
+    const frame = await waitForFrame(page);
+    const banner = frame.locator('[data-dp-persist-warning]');
+    await banner.waitFor({ timeout: 5000 });
+    assert.match(await banner.textContent(), /Storage is not writable/);
+    await frame.getByRole('tab', { name: 'Settings' }).click();
+    await frame.locator('.db-switch').first().check();
+    await frame.locator('.db-error').filter({ hasText: 'Could not save hook settings' }).waitFor({ timeout: 4000 });
+    assert.equal(await frame.locator('.db-alert').count(), 0, 'does not falsely report Settings saved');
+    assert.equal(await frame.locator('.db-switch').first().isChecked(), false, 'reverts switch on failed save');
+    assert.deepEqual(errors, []);
+    boardHost = { async close() { await bridge.close(); await page.close(); } };
+  } finally {
+    httpServer.removeAllListeners('request');
+    httpServer.on('request', oldRoute);
+    await boardHost?.close();
+    await ctx.close();
+    await fsp.rm(tmpDir, { recursive: true, force: true });
+  }
+});

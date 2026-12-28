@@ -7,6 +7,7 @@ export class CardStore {
     this.dataDir = dataDir ?? null;
     this.file = this.dataDir ? path.join(this.dataDir, 'cards.json') : null;
     this.state = { version: 1, seq: 0, cards: {} };
+    this.lastPersistError = null;
     this.load();
   }
 
@@ -23,14 +24,28 @@ export class CardStore {
   }
 
   persist() {
-    if (!this.file) return;
+    if (!this.file) return { ok: true, memoryOnly: true };
+    const tmp = this.file + '.' + process.pid + '.tmp';
+    let wroteTmp = false;
     try {
       fs.mkdirSync(this.dataDir, { recursive: true });
-      const tmp = this.file + '.' + process.pid + '.tmp';
       fs.writeFileSync(tmp, JSON.stringify(this.state), 'utf8');
+      wroteTmp = true;
       fs.renameSync(tmp, this.file);
+      this.lastPersistError = null;
+      return { ok: true };
     } catch (error) {
-      console.error('[deep-ptc] cards persist failed: ' + error.message);
+      if (wroteTmp) {
+        try { fs.unlinkSync(tmp); } catch { /* ignore cleanup failure */ }
+      }
+      const code = typeof error?.code === 'string' ? error.code : '';
+      const message = error?.message ?? String(error);
+      const key = `${code}:${message}`;
+      if (!this.lastPersistError || this.lastPersistError.key !== key) {
+        console.error('[deep-ptc] cards persist failed: ' + message);
+      }
+      this.lastPersistError = { key, file: path.basename(this.file), code, error: message, at: Date.now() };
+      return { ok: false, code, error: message };
     }
   }
 

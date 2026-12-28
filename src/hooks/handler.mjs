@@ -42,9 +42,166 @@ function readStdin() {
   }
 }
 
+const READ_ONLY_COMMANDS = new Set([
+  'get-childitem', 'gci', 'dir', 'ls',
+  'get-content', 'gc', 'cat', 'type',
+  'get-item', 'gi', 'get-itemproperty', 'gp',
+  'get-location', 'gl', 'pwd',
+  'get-filehash', 'get-command', 'gcm', 'get-help',
+  'test-path', 'resolve-path',
+  'select-string', 'sls',
+  'get-date', 'get-process', 'gps',
+  'stat', 'head', 'tail', 'wc', 'grep', 'rg', 'findstr',
+  'which', 'where', 'whoami', 'hostname', 'echo', 'write-output',
+]);
+
+const PIPE_FILTER_COMMANDS = new Set([
+  'select-object', 'select',
+  'measure-object', 'measure',
+  'format-table', 'ft',
+  'format-list', 'fl',
+  'sort-object', 'sort',
+  'out-string',
+  'select-string', 'sls',
+  'head', 'tail', 'wc', 'grep', 'rg', 'findstr', 'write-output',
+]);
+
+const GIT_READ_ONLY_SUBCOMMANDS = new Set([
+  'status', 'diff', 'log', 'show', 'rev-parse', 'describe',
+  'ls-files', 'ls-tree', 'cat-file', 'check-ignore',
+  'version', '--version', '--help', 'help',
+]);
+
+const VERSION_ONLY_COMMANDS = new Set([
+  'node', 'npm', 'npx', 'python', 'python3', 'py', 'pwsh', 'powershell', 'git-lfs',
+]);
+
+const FORBIDDEN_READ_ONLY_FLAGS = /^(?:-outfile|--output|-o|--ext-diff|--exec|--exec-path|--upload-pack|--receive-pack|--pager|--git-dir|--work-tree|--pre)$/iu;
+const FORBIDDEN_READ_ONLY_FLAG_PREFIX = /^(?:--output=|-outfile:|--ext-diff=|--exec=|--exec-path=|--upload-pack=|--receive-pack=|--pager=|--git-dir=|--work-tree=|--pre=)/iu;
+
+function tokenizePipeSegments(raw) {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  // Fail closed on control chars, redirection, command chaining, substitutions, script blocks, or PowerShell escapes/vars.
+  if (/[\r\n`$><&;{}]/u.test(trimmed)) return null;
+  const segments = [];
+  let tokens = [];
+  let buf = '';
+  let quote = null;
+  let inToken = false;
+  for (let i = 0; i < trimmed.length; i++) {
+    const ch = trimmed[i];
+    if (quote) {
+      if (ch === quote) { quote = null; continue; }
+      buf += ch;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      inToken = true;
+      continue;
+    }
+    if (ch === '(' || ch === ')') return null;
+    if (ch === '|') {
+      if (inToken) { tokens.push(buf); buf = ''; inToken = false; }
+      if (!tokens.length) return null;
+      segments.push(tokens);
+      tokens = [];
+      continue;
+    }
+    if (/\s/u.test(ch)) {
+      if (inToken) { tokens.push(buf); buf = ''; inToken = false; }
+      continue;
+    }
+    buf += ch;
+    inToken = true;
+  }
+  if (quote) return null;
+  if (inToken) tokens.push(buf);
+  if (!tokens.length) return null;
+  segments.push(tokens);
+  return segments;
+}
+
+function isReadOnlyGit(args) {
+  let i = 0;
+  while (i < args.length) {
+    const arg = args[i];
+    if (arg === '--no-pager') { i += 1; continue; }
+    if (arg === '-C') {
+      if (i + 1 >= args.length || !args[i + 1]) return false;
+      i += 2;
+      continue;
+    }
+    if (arg === '-c' || arg.startsWith('-c')) return false;
+    break;
+  }
+  const sub = args[i];
+  if (!sub) return false;
+  const rest = args.slice(i + 1);
+  if (rest.some(tok => FORBIDDEN_READ_ONLY_FLAGS.test(tok) || FORBIDDEN_READ_ONLY_FLAG_PREFIX.test(tok))) return false;
+  const subLower = sub.toLowerCase();
+  if (GIT_READ_ONLY_SUBCOMMANDS.has(subLower)) return true;
+  if (subLower === 'branch') {
+    const hasMutating = rest.some(tok => /^(-[dDmMcCf]|--delete|--move|--copy|--create-reflog|--edit-description|--set-upstream-to|--unset-upstream|--force)/u.test(tok));
+    if (hasMutating) return false;
+    const isList = rest.some(tok => tok === '-l' || tok === '--list');
+    const hasPositional = rest.some(tok => !tok.startsWith('-'));
+    return !hasPositional || isList;
+  }
+  if (subLower === 'tag') {
+    if (rest.length === 0) return true;
+    const hasMutating = rest.some(tok => /^(-[dasumFf]|--delete|--annotate|--sign|--message|--file|--force)/u.test(tok));
+    if (hasMutating) return false;
+    return rest.some(tok => tok === '-l' || tok === '--list' || tok === '-v' || tok === '--verify');
+  }
+  if (subLower === 'remote') {
+    if (rest.length === 0) return true;
+    const first = rest[0].toLowerCase();
+    return first === '-v' || first === '--verbose' || first === 'show' || first === 'get-url';
+  }
+  if (subLower === 'config') {
+    const hasMutating = rest.some(tok => /^(--unset|--unset-all|--add|--replace-all|--edit|-e|--rename-section|--remove-section|--global|--system)$/iu.test(tok));
+    if (hasMutating) return false;
+    return rest.some(tok => /^(--get|--get-all|--get-regexp|--list|-l)$/iu.test(tok));
+  }
+  return false;
+}
+
+function isReadOnlySegment(tokens, isPiped) {
+  const rawExe = tokens[0];
+  if (!rawExe || /[\\/]/u.test(rawExe)) return false;
+  const exe = rawExe.toLowerCase().replace(/\.(exe|cmd|bat)$/u, '');
+  const args = tokens.slice(1);
+  if (args.some(tok => FORBIDDEN_READ_ONLY_FLAGS.test(tok) || FORBIDDEN_READ_ONLY_FLAG_PREFIX.test(tok))) return false;
+  if (exe === 'git') return !isPiped && isReadOnlyGit(args);
+  if (exe === 'agy') {
+    if (isPiped) return false;
+    if (args.length === 1 && /^(-v|--version|-h|--help|version)$/iu.test(args[0])) return true;
+    if (args.length >= 2 && args[0].toLowerCase() === 'plugin' && /^(list|validate)$/iu.test(args[1])) return true;
+    return false;
+  }
+  if (VERSION_ONLY_COMMANDS.has(exe)) {
+    return !isPiped && args.length === 1 && /^(-v|--version|-h|--help)$/iu.test(args[0]);
+  }
+  if (isPiped) return PIPE_FILTER_COMMANDS.has(exe);
+  return READ_ONLY_COMMANDS.has(exe);
+}
+
+export function isReadOnlyCommand(commandLine) {
+  const segments = tokenizePipeSegments(commandLine);
+  if (!segments) return false;
+  return segments.every((tokens, index) => isReadOnlySegment(tokens, index > 0));
+}
+
 function isMutatingToolCall(toolCall) {
   const name = String(toolCall?.name ?? '').toLowerCase();
   if (!name) return false;
+  if (name === 'run_command') {
+    const cmd = toolCall?.args?.CommandLine ?? toolCall?.args?.commandLine ?? toolCall?.args?.command ?? '';
+    return !isReadOnlyCommand(cmd);
+  }
   if (name === 'call_mcp_tool') {
     const serverName = String(toolCall?.args?.ServerName ?? toolCall?.args?.serverName ?? '');
     if (serverName === DEEP_PTC_SERVER) return false;

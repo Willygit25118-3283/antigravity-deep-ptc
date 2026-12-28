@@ -37,7 +37,7 @@ function cardsText(file, setup, pending) {
   return lines.join('\n');
 }
 
-export function registerProjectTools({ server, projects, ok, fail, cardUri, appOnly, uiAvailable }) {
+export function registerProjectTools({ server, projects, ok, fail, cardUri, appOnly, uiAvailable, readOnlyAnnotations }) {
   const item = {
     type: 'object', additionalProperties: false, required: ['text'], properties: {
       id: { type: 'string', description: 'Existing item id to keep (R1, F1, Q1, T1); omit for a new item.' },
@@ -171,6 +171,7 @@ export function registerProjectTools({ server, projects, ok, fail, cardUri, appO
     title: 'Read a Deep PTC project proposal state',
     description: 'Return the current state of one project setting proposal. App-only helper for the project card view.',
     inputSchema: fromJsonSchema(GET_SCHEMA),
+    annotations: readOnlyAnnotations,
     _meta: appOnly,
   }, async (args) => {
     if (typeof args?.id !== 'string') return fail('id: required');

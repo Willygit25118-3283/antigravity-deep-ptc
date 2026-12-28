@@ -90,7 +90,7 @@ async function sendToChat(message) {
   }
 }
 
-async function refresh() {
+async function refresh({ clearError = true } = {}) {
   if (!canCallTools()) return;
   try {
     const args = {};
@@ -99,7 +99,7 @@ async function refresh() {
     if (res?.isError) { statusError = errorFromResult(res); render(); return; }
     board = res?.structuredContent?.board ?? board;
     if (!selectedWorkspace && board?.project?.workspace) selectedWorkspace = board.project.workspace;
-    statusError = '';
+    if (clearError) statusError = '';
     render();
   } catch (error) {
     statusError = 'Refresh failed: ' + (error?.message ?? error);
@@ -165,9 +165,15 @@ async function decideProposal(proposal, decision, note = '') {
 async function updateConfig(patch) {
   if (busy || !canCallTools()) return;
   busy = true;
+  statusError = '';
+  statusNote = '';
   try {
     const res = await app.callServerTool({ name: 'board_set_config', arguments: patch });
-    if (res?.isError) { statusError = errorFromResult(res); return; }
+    if (res?.isError) {
+      statusError = errorFromResult(res);
+      await refresh({ clearError: false });
+      return;
+    }
     if (board) board.config = res?.structuredContent?.config ?? { ...board.config, ...patch };
     statusNote = 'Settings saved.';
   } finally {
@@ -431,6 +437,15 @@ function render() {
         }, label, count > 0 ? h('span', { class: 'db-tab-count', text: String(count) }) : null),
       ),
     ),
+    board?.persistence && !board.persistence.ok
+      ? h('div', {
+          class: 'db-error',
+          role: 'alert',
+          'data-dp-persist-warning': 'true',
+          style: { margin: '8px 14px 0' },
+          text: `Storage is not writable (${board.persistence.code ? board.persistence.code + ': ' : ''}${board.persistence.error || 'write failed'}). Changes may not persist across restarts. Path: ${board.persistence.dataDir || '(unknown)'} — check folder permissions or antivirus exclusions.`,
+        })
+      : null,
     statusError ? h('div', { class: 'db-error', style: { margin: '8px 14px 0' }, text: statusError }) : null,
     statusNote ? h('div', { class: 'db-alert', style: { margin: '8px 14px 0' }, text: statusNote }) : null,
     body,

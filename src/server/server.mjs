@@ -22,6 +22,12 @@ import { answerText, replyText, withReceipt } from './messages.mjs';
 
 export const CARD_URI = 'ui://deep-ptc/card.html';
 export const VERSION = '0.4.0';
+export const READ_ONLY_ANNOTATIONS = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false,
+};
 
 // Build one card server instance. Tests call this directly and connect an in-memory transport;
 // plugin/server/index.mjs (the bundled stdio entry) is the production caller.
@@ -256,6 +262,7 @@ registerAppTool(server, 'get_card', {
   title: 'Read a Deep PTC card state',
   description: 'Return the current state of one Deep PTC card. App-only helper for the card view.',
   inputSchema: fromJsonSchema(GET_CARD_SCHEMA),
+  annotations: READ_ONLY_ANNOTATIONS,
   _meta: APP_ONLY,
 }, async (args) => {
   if (typeof args?.id !== 'string') return fail('id: required');
@@ -336,15 +343,15 @@ registerAppTool(server, 'card_action', {
 });
 
 registerTaskTools({
-  server, tasks, projects, dataDir, ok, fail, askUserCard, cardUri: CARD_URI, appOnly: APP_ONLY, questionSchema: QUESTION_SCHEMA, uiAvailable,
+  server, tasks, projects, dataDir, ok, fail, askUserCard, cardUri: CARD_URI, appOnly: APP_ONLY, questionSchema: QUESTION_SCHEMA, uiAvailable, readOnlyAnnotations: READ_ONLY_ANNOTATIONS,
 });
 
 registerProjectTools({
-  server, projects, ok, fail, cardUri: CARD_URI, appOnly: APP_ONLY, uiAvailable,
+  server, projects, ok, fail, cardUri: CARD_URI, appOnly: APP_ONLY, uiAvailable, readOnlyAnnotations: READ_ONLY_ANNOTATIONS,
 });
 
 registerBoardTools({
-  server, store, tasks, projects, dataDir, boardUiPath: resolvedBoardUiPath, ok, fail, appOnly: APP_ONLY,
+  server, store, tasks, projects, dataDir, boardUiPath: resolvedBoardUiPath, ok, fail, appOnly: APP_ONLY, readOnlyAnnotations: READ_ONLY_ANNOTATIONS,
 });
 
 // ---- UI resource ---------------------------------------------------------------------------------

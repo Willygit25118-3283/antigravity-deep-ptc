@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { connect, makeTempDir, UI_URI } from './helpers.mjs';
-import { runHook } from '../src/hooks/handler.mjs';
-import { writeHookConfig } from '../src/server/hook-state.mjs';
+import { runHook, isReadOnlyCommand } from '../src/hooks/handler.mjs';
+import { writeHookConfig, recordHookContext, checkPersistence } from '../src/server/hook-state.mjs';
 import { parseDoc } from '../src/server/project-cards.mjs';
 
 const textOf = result => (result.content ?? []).filter(item => item.type === 'text').map(item => item.text).join('\n');
@@ -183,6 +183,163 @@ test('batch 2: per-item feedback guard, selective adjust rows, and host shutdown
     const badConfirm = await call(ctx, 'task_decision', { id: sid, version: 1, decision: 'confirm' });
     assert.equal(badConfirm.isError, true);
     assert.match(textOf(badConfirm), /closing or restarting/);
+  } finally {
+    await ctx.close();
+    await ctx.cleanup();
+    await fs.promises.rm(ws, { recursive: true, force: true });
+  }
+});
+
+test('read-only tool annotations are exposed for Auto mode', async () => {
+  const ctx = await connect();
+  try {
+    const { tools } = await ctx.client.listTools();
+    const byName = Object.fromEntries(tools.map(t => [t.name, t]));
+    for (const name of ['open_board', 'board_state', 'get_card', 'get_task', 'get_project']) {
+      assert.deepEqual(byName[name].annotations, {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      }, name + ' has read-only annotations');
+    }
+    for (const name of ['ask_user', 'ui_card', 'task', 'task_manage', 'project_cards', 'project_manage', 'board_set_config', 'board_delete_task']) {
+      assert.equal(byName[name].annotations?.readOnlyHint, undefined, name + ' is not marked read-only');
+    }
+  } finally {
+    await ctx.close();
+    await ctx.cleanup();
+  }
+});
+
+test('persistence health warning and quiet hook-context write failures', async () => {
+  const tmpDir = await makeTempDir('persist-block-');
+  const blockingFile = path.join(tmpDir, 'not-a-dir');
+  fs.writeFileSync(blockingFile, 'blocker', 'utf8');
+  const htmlPath = path.join(tmpDir, 'ui.html');
+  fs.writeFileSync(htmlPath, '<!doctype html><html><body>stub</body></html>', 'utf8');
+
+  const okProbe = checkPersistence(tmpDir);
+  assert.equal(okProbe.ok, true);
+  const badProbe = checkPersistence(blockingFile);
+  assert.equal(badProbe.ok, false);
+  assert.ok(badProbe.code, 'reports filesystem error code');
+
+  // recordHookContext must not spam stderr when dataDir is unwritable.
+  const logged = [];
+  const origErr = console.error;
+  console.error = (...args) => logged.push(args.join(' '));
+  let ctx;
+  try {
+    recordHookContext(blockingFile, { conversationId: 'conv-quiet', workspacePaths: [tmpDir] });
+    assert.equal(logged.length, 0, 'hook-context write failure stays quiet');
+
+    ctx = await connect({ dataDir: blockingFile, uiPath: htmlPath });
+    const opened = await call(ctx, 'open_board', {});
+    assert.ok(!opened.isError, textOf(opened));
+    assert.equal(opened.structuredContent.board.persistence.ok, false);
+    assert.equal(opened.structuredContent.board.persistence.dataDir, blockingFile);
+
+    const state = await call(ctx, 'board_state', {});
+    assert.equal(state.structuredContent.board.persistence.ok, false);
+
+    // board_set_config must fail cleanly instead of claiming Settings saved.
+    const cfg = await call(ctx, 'board_set_config', { strictGate: true });
+    assert.equal(cfg.isError, true);
+    assert.match(textOf(cfg), /Could not save hook settings/);
+
+    // Repeated store persist failures log once per distinct error.
+    logged.length = 0;
+    await call(ctx, 'task_manage', { action: 'file', title: 'One', items: [{ section: 'goal', text: 'g' }, { section: 'acceptance', text: 'a' }] });
+    await call(ctx, 'task_manage', { action: 'file', new: true, title: 'Two', items: [{ section: 'goal', text: 'g' }, { section: 'acceptance', text: 'a' }] });
+    const taskErrs = logged.filter(line => line.includes('tasks persist failed'));
+    assert.equal(taskErrs.length, 1, 'repeated identical task persist error logged only once');
+  } finally {
+    console.error = origErr;
+    await ctx?.close();
+    await fs.promises.rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('PreToolUse allows read-only run_command and blocks mutating, chained, redirected, or ambiguous commands', async () => {
+  const ctx = await connect();
+  const ws = await makeTempDir('ro-cmd-');
+  try {
+    writeHookConfig(ctx.dataDir, { strictGate: true });
+    const decide = CommandLine => runHook('pre-tool-use', {
+      conversationId: 'conv-ro',
+      workspacePaths: [ws],
+      toolCall: { name: 'run_command', args: { CommandLine } },
+    }, ctx.dataDir).decision;
+
+    const allowed = [
+      'git status',
+      'git status --short',
+      'git diff --stat',
+      'git log -n 5 --oneline',
+      'git --no-pager show HEAD',
+      'git -C "C:\\some\\repo" status',
+      'git branch --show-current',
+      'git branch -a',
+      'git tag -l',
+      'git remote -v',
+      'git config --get user.name',
+      'agy --version',
+      'agy plugin list',
+      'agy plugin validate plugin --strict',
+      'node --version',
+      'npm -v',
+      'Get-ChildItem -Path "src"',
+      'Get-ChildItem | Select-Object Name',
+      'Get-Content README.md',
+      'Select-String -Pattern "foo" -Path "src/server/server.mjs"',
+      'Test-Path plugin/plugin.json',
+      'dir',
+      'pwd',
+      'echo hello',
+    ];
+    for (const cmd of allowed) {
+      assert.equal(isReadOnlyCommand(cmd), true, 'expected read-only: ' + cmd);
+      assert.equal(decide(cmd), 'allow', 'expected allow: ' + cmd);
+    }
+
+    const denied = [
+      '',
+      'npm install',
+      'npm run build',
+      'node scripts/build.mjs',
+      'node -e "console.log(1)"',
+      'git commit -m "x"',
+      'git push origin main',
+      'git checkout main',
+      'git branch new-branch',
+      'git branch -D old-branch',
+      'git tag v1.0.0',
+      'git tag -d v1.0.0',
+      'git config user.name attacker',
+      'git config --unset user.name',
+      'git -c core.pager=calc status',
+      'git diff --output=patch.txt',
+      'rg --pre=sh foo',
+      'agy plugin install foo',
+      'echo hello > out.txt',
+      'Get-Content a.txt | Out-File b.txt',
+      'git status; Remove-Item foo',
+      'git status && whoami',
+      'git status || whoami',
+      'echo $(whoami)',
+      'echo `n',
+      'Where-Object { Remove-Item $_ }',
+      'Remove-Item foo',
+      '.\\evil\\git.exe status',
+      'Set-Content foo bar',
+      'git status\nwhoami',
+      'echo (whoami)',
+    ];
+    for (const cmd of denied) {
+      assert.equal(isReadOnlyCommand(cmd), false, 'expected mutating/unsafe: ' + cmd);
+      assert.equal(decide(cmd), 'deny', 'expected deny: ' + cmd);
+    }
   } finally {
     await ctx.close();
     await ctx.cleanup();

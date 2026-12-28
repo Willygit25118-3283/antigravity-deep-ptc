@@ -21,14 +21,60 @@ function readJson(file, fallback) {
   }
 }
 
-function writeJsonAtomic(file, value) {
+const loggedWriteErrors = new Set();
+
+function writeJsonAtomic(file, value, { quiet = false } = {}) {
+  const base = path.basename(file);
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  let wroteTmp = false;
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(value, null, 2), 'utf8');
+    wroteTmp = true;
     fs.renameSync(tmp, file);
+    for (const key of loggedWriteErrors) {
+      if (key.startsWith(base + ':')) loggedWriteErrors.delete(key);
+    }
+    return { ok: true };
   } catch (error) {
-    console.error('[deep-ptc] write failed (' + path.basename(file) + '): ' + error.message);
+    if (wroteTmp) {
+      try { fs.unlinkSync(tmp); } catch { /* ignore cleanup failure */ }
+    }
+    const code = typeof error?.code === 'string' ? error.code : '';
+    const message = error?.message ?? String(error);
+    const shouldLog = process.env.DEEP_PTC_DEBUG === '1' || !quiet;
+    if (shouldLog) {
+      const key = `${base}:${code}:${message}`;
+      if (!loggedWriteErrors.has(key)) {
+        loggedWriteErrors.add(key);
+        console.error('[deep-ptc] write failed (' + base + '): ' + message);
+      }
+    }
+    return { ok: false, code, error: message };
+  }
+}
+
+export function checkPersistence(dataDir) {
+  if (!dataDir) return { ok: true, memoryOnly: true, dataDir: null };
+  const probe = path.join(dataDir, `.dp-write-probe.${process.pid}.${Date.now()}.tmp`);
+  let created = false;
+  try {
+    fs.mkdirSync(dataDir, { recursive: true });
+    fs.writeFileSync(probe, 'ok', 'utf8');
+    created = true;
+    fs.unlinkSync(probe);
+    created = false;
+    return { ok: true, dataDir };
+  } catch (error) {
+    if (created) {
+      try { fs.unlinkSync(probe); } catch { /* ignore cleanup failure */ }
+    }
+    return {
+      ok: false,
+      dataDir,
+      code: typeof error?.code === 'string' ? error.code : '',
+      error: error?.message ?? String(error),
+    };
   }
 }
 
@@ -43,15 +89,19 @@ export function readHookConfig(dataDir) {
   };
 }
 
-export function writeHookConfig(dataDir, patch = {}) {
+export function writeHookConfigDetailed(dataDir, patch = {}) {
   const current = readHookConfig(dataDir);
   const next = {
     strictGate: typeof patch.strictGate === 'boolean' ? patch.strictGate : current.strictGate,
     injectProjectCards: typeof patch.injectProjectCards === 'boolean' ? patch.injectProjectCards : current.injectProjectCards,
     injectTaskState: typeof patch.injectTaskState === 'boolean' ? patch.injectTaskState : current.injectTaskState,
   };
-  if (dataDir) writeJsonAtomic(path.join(dataDir, HOOK_CONFIG_FILE), next);
-  return next;
+  const persist = dataDir ? writeJsonAtomic(path.join(dataDir, HOOK_CONFIG_FILE), next) : { ok: true, memoryOnly: true };
+  return { config: next, persist };
+}
+
+export function writeHookConfig(dataDir, patch = {}) {
+  return writeHookConfigDetailed(dataDir, patch).config;
 }
 
 export function readHookContext(dataDir) {
@@ -84,7 +134,7 @@ export function recordHookContext(dataDir, { conversationId, workspacePaths, cwd
     entries.sort((a, b) => (b[1]?.updatedAt || 0) - (a[1]?.updatedAt || 0));
     ctx.conversations = Object.fromEntries(entries.slice(0, 50));
   }
-  writeJsonAtomic(path.join(dataDir, HOOK_CONTEXT_FILE), ctx);
+  writeJsonAtomic(path.join(dataDir, HOOK_CONTEXT_FILE), ctx, { quiet: true });
   return ctx.conversations[conversationId];
 }
 

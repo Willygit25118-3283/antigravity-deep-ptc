@@ -11,7 +11,7 @@ import { readHookContext, resolveConversationWorkspace } from './hook-state.mjs'
 const BOOKKEEPING_ACTIONS = ['file', 'progress', 'read', 'list', 'complete', 'pause', 'resume'];
 
 export function registerTaskTools({
-  server, tasks, projects, dataDir, ok, fail, askUserCard, cardUri, appOnly, questionSchema, uiAvailable = () => true,
+  server, tasks, projects, dataDir, ok, fail, askUserCard, cardUri, appOnly, questionSchema, uiAvailable = () => true, readOnlyAnnotations,
 }) {
   const taskQuestionSchema = {
     ...questionSchema,
@@ -305,6 +305,7 @@ export function registerTaskTools({
     title: 'Read a Deep PTC task card state',
     description: 'Return the current state of one Deep PTC task card. App-only helper for the task card view.',
     inputSchema: fromJsonSchema(GET_SCHEMA),
+    annotations: readOnlyAnnotations,
     _meta: appOnly,
   }, async (args) => {
     if (typeof args?.id !== 'string') return fail('id: required');

@@ -4,6 +4,12 @@
   "displayName": "Deep PTC",
   "version": "0.4.0",
   "description": "Deep PTC for Antigravity: question and display cards, task cards with user confirmation, and project cards with user-approved settings and feature/requirement records, ported from dsh-deep-ptc-mode.",
+  "author": {
+    "name": "Willygit25118-3283",
+    "url": "https://github.com/Willygit25118-3283"
+  },
+  "homepage": "https://github.com/Willygit25118-3283/antigravity-deep-ptc",
+  "repository": "https://github.com/Willygit25118-3283/antigravity-deep-ptc",
   "logo": "assets/logo.svg",
   "license": "MIT",
   "keywords": [

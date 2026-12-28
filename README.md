@@ -28,7 +28,7 @@ A port of [**Deep PTC**](https://github.com/lishize20040802-rgb/dsh-deep-ptc-mod
 | **Deep PTC Board** | `open_board` | Dedicated `aux_pane` (`hideFloatingComposer: true`) and `global` sidebar view for tasks, project cards, waiting cards, and live hook settings — plus **Open file** (`fileView`) for `PROJECT-CARDS.md`. |
 | **Lifecycle hooks** | `plugin/hooks.json` | **`PreToolUse`** hard gate blocking mutating tools while a task is `draft`/`pending`/`paused` or a card/proposal is waiting (per `conversationId`), plus optional `strictGate`. **`PreInvocation`** auto-injects active task state and `PROJECT-CARDS.md` summary once per turn (`invocationNum === 0`). |
 
-> **Surface compatibility:** Interactive MCP App cards and the `open_board` side-pane UI render in the **Antigravity App** (2.34+; `2.42.0` recommended for `scrollable: false`, `hideFloatingComposer`, and hook-command review). The **CLI** and **IDE** automatically receive structured plain-text fallbacks for `ask_user`, `ui_card`, `task`, and `project_cards`.
+> **Surface compatibility:** Interactive MCP App cards and the `open_board` side-pane UI render in the **Antigravity App** (2.34+; `2.42.0+` for `scrollable: false`, `hideFloatingComposer`, and hook-command review; `2.43.0+` adds Auto mode approval skipping via read-only tool annotations on `open_board`, `board_state`, `get_card`, `get_task`, and `get_project`). The **CLI** and **IDE** automatically receive structured plain-text fallbacks for `ask_user`, `ui_card`, `task`, and `project_cards`.
 
 > **Test status (`v0.4.0`):** Passes `agy plugin validate plugin --strict` and **41/41 automated tests** (7 unit, 6 card MCP, 7 task MCP, 6 project MCP, 3 hooks/board MCP, and 12 Playwright UI tests in real Chrome/Edge). See [docs/VERIFICATION.md](docs/VERIFICATION.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -65,9 +65,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-local.ps1
 
 **Workspace only:** copy `plugin/` to `<workspace>/.agents/plugins/deep-ptc/`. Running `npm run build` also syncs `.agents/plugins/deep-ptc/` inside this repository.
 
+> **Workspace trust (Antigravity `2.43.0+`):** In **Restricted Mode** (untrusted workspaces), Antigravity blocks repo-level plugins under `.agents/plugins/` and their hooks until you trust the workspace. Global installs under `~/.gemini/config/plugins/deep-ptc/` are unaffected.
+
 ### 3. Enable & review hooks
 
-Open **Customizations → Installed → Deep PTC** to enable the plugin. On Antigravity `2.42.0+`, you will see a hook-command review dialog for `plugin/hooks.json` before enabling. After upgrading an already running install, restart the MCP server from **Customizations → Installed → Deep PTC → MCP → Restart**.
+Open **Customizations → Installed → Deep PTC** to enable the plugin. On Antigravity `2.42.0+`, you will see a hook-command review dialog for `plugin/hooks.json` before enabling. On `2.43.0+`, Auto mode automatically skips prompts for Deep PTC's read-only tools (`open_board`, `board_state`, `get_card`, `get_task`, `get_project`). After upgrading an already running install, restart the MCP server from **Customizations → Installed → Deep PTC → MCP → Restart**.
 
 ---
 

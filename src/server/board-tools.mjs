@@ -5,7 +5,7 @@ import { registerAppTool, registerAppResource, RESOURCE_MIME_TYPE } from '@model
 import { taskSnapshot } from './tasks.mjs';
 import { ordered } from './project-cards.mjs';
 import { proposalSnapshot, resolveWorkspace } from './project-store.mjs';
-import { readHookConfig, writeHookConfig, readHookContext } from './hook-state.mjs';
+import { readHookConfig, writeHookConfigDetailed, readHookContext, checkPersistence } from './hook-state.mjs';
 
 export const BOARD_URI = 'ui://deep-ptc/board.html';
 
@@ -60,6 +60,23 @@ export function buildBoardSnapshot({ store, tasks, projects, dataDir, workspace,
     .slice(0, 50)
     .map(card => store.snapshot(card));
 
+  const probe = checkPersistence(dataDir);
+  const storeErr = [store?.lastPersistError, tasks?.lastPersistError, projects?.lastPersistError].find(Boolean) ?? null;
+  const persistence = probe.ok
+    ? {
+        ok: true,
+        ...(probe.memoryOnly ? { memoryOnly: true } : {}),
+        dataDir: probe.dataDir,
+        ...(storeErr ? { lastError: { file: storeErr.file, code: storeErr.code, error: storeErr.error } } : {}),
+      }
+    : {
+        ok: false,
+        dataDir: probe.dataDir,
+        code: probe.code,
+        error: probe.error,
+        ...(storeErr ? { lastError: { file: storeErr.file, code: storeErr.code, error: storeErr.error } } : {}),
+      };
+
   return {
     kind: 'board',
     activeConversationId,
@@ -68,11 +85,12 @@ export function buildBoardSnapshot({ store, tasks, projects, dataDir, workspace,
     cards: cardList,
     project,
     config: readHookConfig(dataDir),
+    persistence,
     updatedAt: Date.now(),
   };
 }
 
-export function registerBoardTools({ server, store, tasks, projects, dataDir, boardUiPath, ok, fail, appOnly }) {
+export function registerBoardTools({ server, store, tasks, projects, dataDir, boardUiPath, ok, fail, appOnly, readOnlyAnnotations }) {
   const OPEN_SCHEMA = {
     type: 'object', additionalProperties: false, properties: {
       workspace: { type: 'string', description: 'Optional absolute workspace folder to inspect.' },
@@ -102,6 +120,7 @@ export function registerBoardTools({ server, store, tasks, projects, dataDir, bo
     title: 'Deep PTC Board',
     description: 'Open the Deep PTC side-pane board (tasks, project cards, waiting cards, and gate settings). All arguments are optional.',
     inputSchema: fromJsonSchema(OPEN_SCHEMA),
+    annotations: readOnlyAnnotations,
     _meta: {
       ui: { resourceUri: BOARD_URI },
       'com.google.antigravity/ui': {
@@ -127,6 +146,7 @@ export function registerBoardTools({ server, store, tasks, projects, dataDir, bo
     title: 'Read Deep PTC board state',
     description: 'Return current tasks, cards, project cards, and hook configuration for the Deep PTC board view. App-only helper.',
     inputSchema: fromJsonSchema(STATE_SCHEMA),
+    annotations: readOnlyAnnotations,
     _meta: appOnly,
   }, async (args = {}) => {
     const board = buildBoardSnapshot({ store, tasks, projects, dataDir, workspace: args.workspace, conversationId: args.conversationId });
@@ -139,7 +159,10 @@ export function registerBoardTools({ server, store, tasks, projects, dataDir, bo
     inputSchema: fromJsonSchema(CONFIG_SCHEMA),
     _meta: appOnly,
   }, async (args = {}) => {
-    const config = writeHookConfig(dataDir, args);
+    const { config, persist } = writeHookConfigDetailed(dataDir, args);
+    if (!persist.ok) {
+      return fail(`Could not save hook settings to ${dataDir}: ${persist.code ? persist.code + ': ' : ''}${persist.error}`);
+    }
     return ok('Hook configuration updated.', { ok: true, config });
   });
 
