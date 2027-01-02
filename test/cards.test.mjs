@@ -92,20 +92,19 @@ test('interactive values normalise, validate and fill reply templates', () => {
   assert.equal(fillPlaceholders('Deploy {plan} x{count}', { plan: 'a', count: '3' }).text, 'Deploy a x3');
 });
 
-test('answer and reply messages match the DSH receipt format', () => {
+test('answer and reply messages are clean single-line summaries', () => {
   const question = { id: 'q-1', rev: 1, title: 'Pick', questions: [
     { id: 'pick', prompt: 'Which?', type: 'single', options: [{ value: 'a', label: 'Alpha' }, { value: 'b', label: 'Beta' }] },
     { id: 'free', prompt: 'Why?', type: 'text' },
   ] };
   const text = answerText(question, { pick: 'a', free: { custom: 'because' } });
-  assert.equal(text.split('\n')[0], '[Card answer: q-1 «Pick»]');
-  assert.match(text, /pick = a «Alpha»    # Which\?/);
-  assert.match(text, /free = «because»/);
-  assert.ok(text.includes('These answers settle the card'));
-  assert.ok(answerText(question, { pick: 'a', free: 'x' }, { held: true }).includes(HELD_LINE));
+  assert.equal(text, '✓ Answered: «Pick» → Alpha · «because»');
+  assert.ok(!text.includes('\n'));
+  assert.equal(answerText(question, { pick: 'a', free: 'x' }, { held: true }), '✓ Answered: «Pick» → Alpha · x (waiting for user)');
+  assert.equal(answerText(question, {}), '✓ Answered: «Pick» (skipped)');
   const receipt = { kind: 'question', id: 'q-1', rev: 1, via: 'card', event: 'answered' };
-  const lines = withReceipt(text, receipt).split('\n');
-  assert.equal(lines[0], '[Card answer: q-1 «Pick»]');
+  const lines = withReceipt('Head', receipt).split('\n');
+  assert.equal(lines[0], 'Head');
   assert.equal(lines[1], '[Deep PTC result] ' + JSON.stringify({ v: 1, ...receipt }));
   const action = { id: 'go', label: 'Deploy', reply: 'Deploy {plan} x{count}' };
   const card = { id: 'c-1', rev: 3, title: 'Deploy card', blocks: [
@@ -113,11 +112,10 @@ test('answer and reply messages match the DSH receipt format', () => {
     { type: 'field', name: 'count', label: 'Count', kind: 'number' },
   ] };
   const reply = replyText(card, action, { plan: 'a', count: '3' }, { held: true });
-  assert.equal(reply.split('\n')[0], '[Card button: c-1 rev 3 «Deploy card» → go «Deploy»]');
-  assert.match(reply, /Deploy a x3/);
-  assert.match(reply, /plan = a «Alpha»    # Plan/);
-  assert.match(reply, /count = «3»/);
-  assert.ok(reply.includes(HELD_LINE));
+  assert.equal(reply, '✓ Deploy a x3 (waiting for user)');
+  const defaultReply = replyText(card, { id: 'go', label: 'Deploy', reply: true }, { plan: 'a', count: '3' });
+  assert.equal(defaultReply, '✓ «Deploy card» → Deploy (Plan: Alpha · Count: 3)');
+  assert.ok(HELD_LINE.includes('on hold'));
 });
 
 test('pause effects are read only from chosen options', () => {
@@ -149,6 +147,6 @@ test('question preserves group and multi answers keep options alongside Other', 
   const answered = readAnswers(parsed.card, { g: 'Ship it', m: { values: ['u', 'u'], custom: 'Smoke tests' } });
   assert.deepEqual(answered.answers, { g: 'Ship it', m: { values: ['u'], custom: 'Smoke tests' } });
   const msg = answerText({ ...parsed.card, id: 'q-1', rev: 1 }, answered.answers);
-  assert.match(msg, /m = \[u\] «Unit» \+ «Smoke tests»/);
+  assert.equal(msg, '✓ Answered: «Scope» → Ship it · Unit, «Smoke tests»');
   assert.deepEqual(readValues({ blocks: [{ type: 'choice', name: 'deps', multiple: true, value: ['a'], options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }] }] }, { deps: [] }).values, {});
 });

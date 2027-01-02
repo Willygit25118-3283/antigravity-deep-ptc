@@ -18,7 +18,7 @@ import { readHookContext } from './hook-state.mjs';
 import { readQuestionInput, readAnswers, pauseChoices } from './questions.mjs';
 import { readCardInput, CARD_SIZES } from './cards.mjs';
 import { ICONS, TONES, PLACEHOLDER, blockSchema, readValues } from './blocks.mjs';
-import { answerText, replyText, withReceipt } from './messages.mjs';
+import { answerText, replyText } from './messages.mjs';
 
 export const CARD_URI = 'ui://deep-ptc/card.html';
 export const VERSION = '0.4.0';
@@ -295,11 +295,9 @@ registerAppTool(server, 'submit_answer', {
   if (settled.stale) return fail(`This card was replaced by a newer revision (now rev ${settled.card.rev}). Reload it before answering.`);
   if (settled.duplicate) return ok('This card is already settled.', { ok: true, duplicate: true, card: store.snapshot(settled.card) });
   const held = pauseChoices(card.body, answers).length > 0;
-  const message = withReceipt(
-    answerText({ ...card.body, id: card.id, rev: card.rev }, answers, { held }),
-    { kind: 'question', id: card.id, rev: card.rev, via: 'card', event: 'answered', answers },
-  );
-  return ok('Answer recorded.', { ok: true, card: store.snapshot(settled.card), message });
+  const receipt = { v: 1, kind: 'question', id: card.id, rev: card.rev, via: 'card', event: 'answered', answers };
+  const message = answerText({ ...card.body, id: card.id, rev: card.rev }, answers, { held });
+  return ok('Answer recorded.', { ok: true, card: store.snapshot(settled.card), message, receipt });
 });
 
 registerAppTool(server, 'card_action', {
@@ -335,11 +333,12 @@ registerAppTool(server, 'card_action', {
   const settled = store.settleAction(args.id, args.rev, result);
   if (settled.stale) return fail(`This card was replaced by a newer revision (now rev ${settled.card.rev}). Reload it before choosing.`);
   if (settled.duplicate) return ok('This card is already settled.', { ok: true, duplicate: true, card: store.snapshot(settled.card) });
-  const message = withReceipt(
-    replyText({ ...card.body, id: card.id, rev: card.rev }, action, values, { held }),
-    { kind: 'card', id: card.id, rev: card.rev, via: 'card', event: 'action', action: action.id, label: action.label, ...(Object.keys(values).length > 0 ? { values } : {}) },
-  );
-  return ok('Card action recorded.', { ok: true, card: store.snapshot(settled.card), message });
+  const receipt = {
+    v: 1, kind: 'card', id: card.id, rev: card.rev, via: 'card', event: 'action',
+    action: action.id, label: action.label, ...(Object.keys(values).length > 0 ? { values } : {}),
+  };
+  const message = replyText({ ...card.body, id: card.id, rev: card.rev }, action, values, { held });
+  return ok('Card action recorded.', { ok: true, card: store.snapshot(settled.card), message, receipt });
 });
 
 registerTaskTools({

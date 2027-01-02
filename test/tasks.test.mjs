@@ -5,11 +5,6 @@ import path from 'node:path';
 import { connect, UI_URI } from './helpers.mjs';
 
 const textOf = result => (result.content ?? []).filter(item => item.type === 'text').map(item => item.text).join('\n');
-function receiptOf(message) {
-  const line = message.split('\n').find(item => item.startsWith('[Deep PTC result] '));
-  assert.ok(line, 'message has a [Deep PTC result] line');
-  return JSON.parse(line.slice('[Deep PTC result] '.length));
-}
 const call = (ctx, name, args) => ctx.client.callTool({ name, arguments: args });
 
 test('task tools expose the task card app', async () => {
@@ -65,8 +60,9 @@ test('task card: file, propose, confirm, progress and complete', async () => {
     assert.equal(confirmed.structuredContent.task.phase, 'confirmed');
     assert.equal(confirmed.structuredContent.task.version, 1);
     const message = confirmed.structuredContent.message;
-    assert.equal(message.split('\n')[0], '[Card answer: task-confirm-1 «Add dark mode»]');
-    const receipt = receiptOf(message);
+    assert.equal(message, '✓ Confirmed: «Add dark mode» (task-1 v1)');
+    assert.ok(!message.includes('[Deep PTC result]'));
+    const receipt = confirmed.structuredContent.receipt;
     assert.equal(receipt.kind, 'task-confirm');
     assert.equal(receipt.event, 'confirmed');
     assert.equal(receipt.taskId, 'task-1');
@@ -132,7 +128,8 @@ test('task card: keep, adjust, reject, apply, pause, resume and drop', async () 
     assert.ok(!revised.isError, textOf(revised));
     assert.equal(revised.structuredContent.task.phase, 'confirmed');
     assert.equal(revised.structuredContent.task.version, 1);
-    let receipt = receiptOf(revised.structuredContent.message);
+    let receipt = revised.structuredContent.receipt;
+    assert.equal(revised.structuredContent.message, '✎ Changes requested: «Sort the list» (task-1) — Change the acceptance wording');
     assert.equal(receipt.kind, 'task-confirm');
     assert.equal(receipt.event, 'revise');
     assert.equal(receipt.taskVersion, 1);
@@ -156,7 +153,8 @@ test('task card: keep, adjust, reject, apply, pause, resume and drop', async () 
     assert.equal(rejected.structuredContent.task.phase, 'confirmed');
     assert.equal(rejected.structuredContent.task.version, 1);
     assert.equal(rejected.structuredContent.task.items.find(item => item.id === 'G1').text, 'Sort items alphabetically');
-    receipt = receiptOf(rejected.structuredContent.message);
+    receipt = rejected.structuredContent.receipt;
+    assert.equal(rejected.structuredContent.message, '× Rejected changes: «Sort the list» (task-1 v1)');
     assert.equal(receipt.kind, 'task-adjust');
     assert.equal(receipt.event, 'rejected');
     const adjust2 = await call(ctx, 'task', { action: 'adjust', id, rows: [{ op: 'edit', id: 'G1', text: 'Sort items alphabetically by title' }] });
@@ -166,7 +164,8 @@ test('task card: keep, adjust, reject, apply, pause, resume and drop', async () 
     assert.equal(applied.structuredContent.task.phase, 'confirmed');
     assert.equal(applied.structuredContent.task.version, 2);
     assert.equal(applied.structuredContent.task.items.find(item => item.id === 'G1').text, 'Sort items alphabetically by title');
-    receipt = receiptOf(applied.structuredContent.message);
+    receipt = applied.structuredContent.receipt;
+    assert.equal(applied.structuredContent.message, '✓ Applied changes: «Sort the list» (task-1 v2)');
     assert.equal(receipt.kind, 'task-adjust');
     assert.equal(receipt.event, 'confirmed');
     assert.equal(receipt.taskVersion, 2);
@@ -186,7 +185,8 @@ test('task card: keep, adjust, reject, apply, pause, resume and drop', async () 
     assert.ok(!dropped.isError, textOf(dropped));
     assert.equal(dropped.structuredContent.task.phase, 'dropped');
     assert.equal(dropped.structuredContent.task.version, 3);
-    receipt = receiptOf(dropped.structuredContent.message);
+    receipt = dropped.structuredContent.receipt;
+    assert.equal(dropped.structuredContent.message, '× Dropped: «Sort the list» (task-1 v3)');
     assert.equal(receipt.event, 'confirmed');
     assert.equal(receipt.dropped, true);
   } finally {
@@ -210,10 +210,10 @@ test('task card: revise a new proposal and cancel it, then start a fresh task', 
     assert.ok(!revise.isError, textOf(revise));
     assert.equal(revise.structuredContent.task.phase, 'draft');
     assert.equal(revise.structuredContent.task.version, 0);
-    let receipt = receiptOf(revise.structuredContent.message);
+    let receipt = revise.structuredContent.receipt;
     assert.equal(receipt.event, 'revise');
     assert.equal(receipt.taskVersion, 0);
-    assert.match(revise.structuredContent.message, /did not confirm/);
+    assert.equal(revise.structuredContent.message, '✎ Changes requested: «Export the report» (task-1) — Add a constraint first');
     const filedMore = await call(ctx, 'task', { action: 'file', id, items: [{ section: 'constraint', text: 'Keep the API stable' }] });
     assert.ok(!filedMore.isError, textOf(filedMore));
     assert.equal(filedMore.structuredContent.task.items.find(item => item.id === 'C1').text, 'Keep the API stable');
@@ -223,7 +223,8 @@ test('task card: revise a new proposal and cancel it, then start a fresh task', 
     const cancelled = await call(ctx, 'task_decision', { id, version: 1, decision: 'cancel' });
     assert.ok(!cancelled.isError, textOf(cancelled));
     assert.equal(cancelled.structuredContent.task.phase, 'dropped');
-    receipt = receiptOf(cancelled.structuredContent.message);
+    receipt = cancelled.structuredContent.receipt;
+    assert.equal(cancelled.structuredContent.message, '× Cancelled: «Export the report» (task-1)');
     assert.equal(receipt.event, 'cancelled');
     const fresh = await call(ctx, 'task', { action: 'file', items: [{ section: 'goal', text: 'Build the next thing' }, { section: 'acceptance', text: 'It works' }] });
     assert.ok(!fresh.isError, textOf(fresh));
@@ -246,7 +247,7 @@ test('task action=ask posts a question card without creating a task', async () =
     assert.match(textOf(noTask), /no active task card/);
     const answer = await call(ctx, 'submit_answer', { id: 'question-1', rev: 1, answers: { scope: 'Dark mode only' } });
     assert.ok(!answer.isError, textOf(answer));
-    assert.match(answer.structuredContent.message, /^\[Card answer: question-1 «Scope questions»\]/);
+    assert.equal(answer.structuredContent.message, '✓ Answered: «Scope questions» → Dark mode only');
   } finally {
     await ctx.close();
     await ctx.cleanup();

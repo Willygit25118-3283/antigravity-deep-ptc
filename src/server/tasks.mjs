@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { quote, withReceipt } from './messages.mjs';
+import { quote } from './messages.mjs';
 
 export const TASK_ACTIONS = ['ask', 'file', 'propose', 'keep', 'adjust', 'progress', 'read', 'list', 'complete', 'pause', 'resume'];
 export const TASK_SECTIONS = ['goal', 'constraint', 'acceptance', 'context'];
@@ -467,7 +467,7 @@ export function applyTaskDecision(store, { id, version, decision, note, itemNote
   const cardKind = p.mode === 'adjust' ? 'task-adjust' : 'task-confirm';
   const cardId = cardKind + '-' + p.version;
   const title = p.title || task.title || 'Task card';
-  let event; let guidance; let answers;
+  let event; let message; let answers;
   if (decision === 'confirm') {
     const settledPhase = p.priorPhase === 'paused' ? 'paused' : 'confirmed';
     let skippedChanges = [];
@@ -475,7 +475,7 @@ export function applyTaskDecision(store, { id, version, decision, note, itemNote
       if (p.drop) {
         task.version = p.version; task.title = p.title;
         task.phase = 'dropped'; task.droppedAt = Date.now(); delete task.pauseReason;
-        guidance = 'The user confirmed giving up the task; it is closed as dropped. Stop work on it.';
+        message = `× Dropped: ${quote(title)} (${task.id} v${task.version})${userNote ? ' — ' + userNote : ''}`;
       } else {
         let nextItems = p.items;
         if (Array.isArray(acceptedIndices) && Array.isArray(p.changes) && p.changes.length > 0) {
@@ -492,18 +492,16 @@ export function applyTaskDecision(store, { id, version, decision, note, itemNote
         task.version = p.version; task.title = p.title;
         task.items = nextItems; task.phase = settledPhase; delete task.droppedAt;
         const skippedNote = skippedChanges.length
-          ? ' Skipped row(s): ' + skippedChanges.map(row => row.id || row.op).join(', ') + '.'
+          ? ` (skipped: ${skippedChanges.map(row => row.id || row.op).join(', ')})`
           : '';
-        guidance = settledPhase === 'paused'
-          ? 'The user applied the adjustment; the task card is v' + task.version + ' now, and remains paused.' + skippedNote + ' Wait for the user and call task_manage action=resume before continuing.'
-          : 'The user applied the adjustment; the task card is v' + task.version + ' now.' + skippedNote + ' Work within the confirmed scope.';
+        const pausedNote = settledPhase === 'paused' ? ' — paused' : '';
+        message = `✓ Applied changes: ${quote(title)} (${task.id} v${task.version})${skippedNote}${pausedNote}${userNote ? ' — ' + userNote : ''}`;
       }
     } else {
       task.version = p.version; task.title = p.title; task.items = p.items; task.phase = settledPhase; delete task.droppedAt;
       delete task.pendingFeedback;
-      guidance = settledPhase === 'paused'
-        ? 'The user confirmed the task card; it is v' + task.version + ' now, and remains paused. Wait for the user and call task_manage action=resume before continuing.'
-        : 'The user confirmed the task card; it is v' + task.version + ' now. Work within the confirmed scope.';
+      const pausedNote = settledPhase === 'paused' ? ' — paused' : '';
+      message = `✓ Confirmed: ${quote(title)} (${task.id} v${task.version})${pausedNote}${userNote ? ' — ' + userNote : ''}`;
     }
     event = 'confirmed';
     answers = {
@@ -519,7 +517,6 @@ export function applyTaskDecision(store, { id, version, decision, note, itemNote
     const feedbackSummary = feedbackParts.join('; ');
     if (p.priorPhase === 'confirmed' || p.priorPhase === 'paused') {
       task.phase = p.priorPhase;
-      guidance = 'The user asks for changes before confirming: ' + feedbackSummary + '. The task card stays as it is at v' + task.version + '; adjust with task action=adjust and post a fresh card for confirmation.';
     } else {
       task.phase = 'draft';
       task.pendingFeedback = {
@@ -528,9 +525,9 @@ export function applyTaskDecision(store, { id, version, decision, note, itemNote
         fromVersion: p.version,
         at: Date.now(),
       };
-      guidance = 'The user did not confirm the task card and asks for changes: ' + feedbackSummary + '. Address the feedback in the draft with task_manage action=file and post a fresh card with task action=propose; do not start work before it is confirmed.';
     }
     event = 'revise';
+    message = `✎ Changes requested: ${quote(title)} (${task.id}) — ${feedbackSummary}`;
     answers = {
       decision: 'revise',
       ...(userNote ? { note: userNote } : {}),
@@ -539,22 +536,19 @@ export function applyTaskDecision(store, { id, version, decision, note, itemNote
   } else if (decision === 'reject') {
     task.phase = p.priorPhase === 'paused' ? 'paused' : 'confirmed';
     event = 'rejected';
-    guidance = 'The user rejected the proposed change; the task card stays as it is at v' + task.version + '. Do not apply it.';
+    message = `× Rejected changes: ${quote(title)} (${task.id} v${task.version})${userNote ? ' — ' + userNote : ''}`;
     answers = { decision: 'reject', ...(userNote ? { note: userNote } : {}) };
   } else {
     task.version = p.version; task.title = p.title || task.title; task.phase = 'dropped'; task.droppedAt = Date.now(); delete task.pauseReason; delete task.pendingFeedback;
     event = 'cancelled';
-    guidance = 'The user cancelled the task card; stop work on it. Do not continue or reopen it.';
+    message = `× Cancelled: ${quote(title)} (${task.id})${userNote ? ' — ' + userNote : ''}`;
     answers = { decision: 'cancel', ...(userNote ? { note: userNote } : {}) };
   }
   task.proposal = null;
   store.save(task);
   const receipt = {
-    kind: cardKind, id: cardId, rev: p.version, via: 'card', event, answers,
+    v: 1, kind: cardKind, id: cardId, rev: p.version, via: 'card', event, answers,
     taskVersion: task.version, taskId: task.id, ...(p.drop && decision === 'confirm' ? { dropped: true } : {}),
   };
-  const lines = ['[Card answer: ' + cardId + ' ' + quote(title) + ']', guidance];
-  if (userNote && ['confirm', 'reject', 'cancel'].includes(decision)) lines.push('User note: ' + userNote);
-  const message = withReceipt(lines.join('\n'), receipt);
   return { task, snapshot: taskSnapshot(task), message, receipt, cardKind, cardId, event };
 }

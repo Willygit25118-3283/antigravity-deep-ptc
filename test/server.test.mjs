@@ -3,11 +3,6 @@ import assert from 'node:assert/strict';
 import { connect, UI_URI } from './helpers.mjs';
 
 const textOf = result => (result.content ?? []).filter(item => item.type === 'text').map(item => item.text).join('\n');
-function receiptOf(message) {
-  const line = message.split('\n').find(item => item.startsWith('[Deep PTC result] '));
-  assert.ok(line, 'message has a [Deep PTC result] line');
-  return JSON.parse(line.slice('[Deep PTC result] '.length));
-}
 
 test('tools and resources expose the card app', async () => {
   const ctx = await connect();
@@ -65,14 +60,9 @@ test('ask_user posts a waiting card and the answer returns as a DSH-shaped messa
     assert.equal(payload.ok, true);
     assert.equal(payload.card.phase, 'answered');
     assert.deepEqual(payload.card.answers, { plan: 'canary' });
-    const lines = payload.message.split('\n');
-    assert.equal(lines[0], '[Card answer: question-1 «Choose a plan»]');
-    assert.ok(lines[1].startsWith('[Deep PTC result] '));
-    const receipt = receiptOf(payload.message);
-    assert.deepEqual(receipt, { v: 1, kind: 'question', id: 'question-1', rev: 1, via: 'card', event: 'answered', answers: { plan: 'canary' } });
-    assert.match(payload.message, /plan = canary «Canary first»    # Which plan\?/);
-    assert.match(payload.message, /notes = \(skipped\)/);
-    assert.match(payload.message, /These answers settle the card/);
+    assert.equal(payload.message, '✓ Answered: «Choose a plan» → Canary first');
+    assert.ok(!payload.message.includes('[Deep PTC result]'));
+    assert.deepEqual(payload.receipt, { v: 1, kind: 'question', id: 'question-1', rev: 1, via: 'card', event: 'answered', answers: { plan: 'canary' } });
 
     const again = await ctx.client.callTool({ name: 'submit_answer', arguments: { id: 'question-1', rev: 1, answers: { plan: 'full' } } });
     assert.ok(!again.isError);
@@ -113,8 +103,7 @@ test('question validation, custom answers and revisions', async () => {
     const answered = await ctx.client.callTool({ name: 'submit_answer', arguments: { id: 'ask-3', rev: 1, answers: { choice: { custom: 'my own answer' }, many: ['x', 'y'], free: 'hello' } } });
     assert.ok(!answered.isError, textOf(answered));
     assert.deepEqual(answered.structuredContent.card.answers, { choice: { custom: 'my own answer' }, many: ['x', 'y'], free: 'hello' });
-    assert.match(answered.structuredContent.message, /choice = «my own answer»/);
-    assert.match(answered.structuredContent.message, /many = \[x, y\] «X», «Y»/);
+    assert.equal(answered.structuredContent.message, '✓ Answered: «Details» → «my own answer» · X, Y · hello');
 
     const secondRev = await ctx.client.callTool({ name: 'ask_user', arguments: { id: 'ask-2', title: 'Confirm again', questions: [{ prompt: 'Proceed now?', type: 'single', options: [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }] }] } });
     assert.ok(!secondRev.isError, textOf(secondRev));
@@ -191,14 +180,13 @@ test('ui_card validates blocks, reply buttons and remove rules', async () => {
     const payload = pressed.structuredContent;
     assert.equal(payload.card.phase, 'answered');
     assert.equal(payload.card.result.action, 'go');
-    assert.match(payload.message, /^\[Card button: deploy rev 1 «Deploy» → go «Deploy»\]/);
-    const receipt = receiptOf(payload.message);
+    assert.equal(payload.message, '✓ Deploy blue x3');
+    assert.ok(!payload.message.includes('[Deep PTC result]'));
+    const receipt = payload.receipt;
     assert.equal(receipt.kind, 'card');
     assert.equal(receipt.event, 'action');
     assert.equal(receipt.action, 'go');
     assert.deepEqual(receipt.values, { plan: 'blue', count: '3' });
-    assert.match(payload.message, /Deploy blue x3/);
-    assert.match(payload.message, /count = «3»/);
     const duplicate = await ctx.client.callTool({ name: 'card_action', arguments: { id: 'deploy', rev: actionSnap.rev, actionId: 'cancel', values: {} } });
     assert.ok(!duplicate.isError);
     assert.equal(duplicate.structuredContent.duplicate, true);

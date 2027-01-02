@@ -111,7 +111,7 @@ export function registerProjectTools({ server, projects, ok, fail, cardUri, appO
         if (!uiAvailable()) {
           return ok(`[Deep PTC] This host cannot render the approval card, so the setting change is NOT applied. Proposal ${snapshot.id} is waiting; present it to the user as plain text and ask them to approve it in the Antigravity App or edit PROJECT-CARDS.md directly. Do not treat a chat message as approval:\n${preview}`, { project: snapshot });
         }
-        return ok(`[Deep PTC] Project setting proposal ${snapshot.id} v${snapshot.version} is posted inline and waits for the user's approval. END YOUR TURN now without changing files. The next user message will begin "[Card answer: ${snapshot.id} «...»]" with a "[Deep PTC result]" receipt (kind project-proposal; event approved, revise or rejected). Never approve it yourself or treat chat as approval; if the user writes feedback in chat instead, re-propose with their changes.`, { project: snapshot });
+        return ok(`[Deep PTC] Project setting proposal ${snapshot.id} v${snapshot.version} is posted inline and waits for the user's approval. END YOUR TURN now without changing files. The user's click will arrive as a compact one-line message (e.g. "✓ Approved: «${snapshot.title}»"). Never approve it yourself or treat chat as approval; if the user writes feedback in chat instead, re-propose with their changes.`, { project: snapshot });
       }
       if (args.action === 'write') {
         const result = writeRecordCard(projects, root, args);
@@ -161,7 +161,7 @@ export function registerProjectTools({ server, projects, ok, fail, cardUri, appO
     try {
       if (typeof args?.id !== 'string' || !Number.isSafeInteger(args?.version) || typeof args?.decision !== 'string') return fail('id, version and decision are required');
       const result = decideProjectProposal(projects, { id: args.id, version: args.version, decision: args.decision, note: args.note });
-      return ok('Project proposal decision recorded.', { ok: true, project: result.snapshot, message: result.message });
+      return ok('Project proposal decision recorded.', { ok: true, project: result.snapshot, message: result.message, receipt: result.receipt });
     } catch (error) {
       return fail(error.message);
     }

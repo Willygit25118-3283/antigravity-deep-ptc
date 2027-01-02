@@ -7,11 +7,6 @@ import { parseDoc } from '../src/server/project-cards.mjs';
 
 const textOf = result => (result.content ?? []).filter(item => item.type === 'text').map(item => item.text).join('\n');
 const call = (ctx, name, args) => ctx.client.callTool({ name, arguments: args });
-function receiptOf(message) {
-  const line = message.split('\n').find(item => item.startsWith('[Deep PTC result] '));
-  assert.ok(line, 'message has a [Deep PTC result] line');
-  return JSON.parse(line.slice('[Deep PTC result] '.length));
-}
 
 test('project tools expose the project card app', async () => {
   const ctx = await connect();
@@ -144,8 +139,9 @@ test('project cards: propose a new setting card and approve it on the card', asy
     assert.equal(approved.structuredContent.project.result.rev, 1);
     assert.deepEqual(approved.structuredContent.project.result.changes.split(' '), ['+R1', '+R2']);
     const message = approved.structuredContent.message;
-    assert.equal(message.split('\n')[0], '[Card answer: project-proposal-1 «Stack»]');
-    const receipt = receiptOf(message);
+    assert.equal(message, '✓ Approved: «Stack» (stack rev 1)');
+    assert.ok(!message.includes('[Deep PTC result]'));
+    const receipt = approved.structuredContent.receipt;
     assert.equal(receipt.kind, 'project-proposal');
     assert.equal(receipt.event, 'approved');
     assert.equal(receipt.card, 'stack');
@@ -206,7 +202,8 @@ test('project cards: change, revise, supersede, reject and stale conflicts', asy
     const revise = await call(ctx, 'project_decision', { id: proposal.id, version: 1, decision: 'revise', note: 'Keep Rule two' });
     assert.ok(!revise.isError, textOf(revise));
     assert.equal(revise.structuredContent.project.phase, 'returned');
-    let receipt = receiptOf(revise.structuredContent.message);
+    let receipt = revise.structuredContent.receipt;
+    assert.equal(revise.structuredContent.message, '✎ Changes requested: «Stack» (project-proposal-2) — Keep Rule two');
     assert.equal(receipt.kind, 'project-proposal');
     assert.equal(receipt.event, 'revise');
     assert.equal(receipt.answers.note, 'Keep Rule two');
@@ -228,7 +225,8 @@ test('project cards: change, revise, supersede, reject and stale conflicts', asy
     const rejected = await call(ctx, 'project_decision', { id: idB, version: 1, decision: 'reject' });
     assert.ok(!rejected.isError, textOf(rejected));
     assert.equal(rejected.structuredContent.project.phase, 'rejected');
-    receipt = receiptOf(rejected.structuredContent.message);
+    receipt = rejected.structuredContent.receipt;
+    assert.equal(rejected.structuredContent.message, '× Rejected: «Workflow» (project-proposal-4)');
     assert.equal(receipt.event, 'rejected');
     assert.equal(parseDoc(fs.readFileSync(file, 'utf8')).doc.cards.some(card => card.id === 'workflow'), false, 'reject leaves the file unchanged');
 

@@ -9,7 +9,7 @@ import {
   PROJECT_FILE, CATEGORIES, DEFAULT_TITLES, MAX_ITEMS, MODEL_KINDS, blankDoc, parseDoc, serializeDoc,
   writeCard, mergeProposal, diffText, ordered,
 } from './project-cards.mjs';
-import { quote, withReceipt } from './messages.mjs';
+import { quote } from './messages.mjs';
 
 const MAX_PROPOSALS = 200;
 const MAX_NOTE = 600;
@@ -320,6 +320,7 @@ export function decideProjectProposal(store, { id, version, decision, note }) {
   if (decision === 'revise' && !userNote) throw new Error('Say what should change.');
   const title = proposal.title;
   let message;
+  let receipt;
   if (decision === 'approve') {
     const file = store.read(proposal.workspace);
     if ((proposal.baseVersion ?? null) !== (file.version ?? null)) {
@@ -343,43 +344,32 @@ export function decideProjectProposal(store, { id, version, decision, note }) {
       title: written.card.title, category: written.card.category,
     };
     store.saveProposal(proposal);
-    const lines = [
-      `[Card answer: ${proposal.id} ${quote(title)}]`,
-      `The user approved the project setting proposal. It is applied to PROJECT-CARDS.md as ${written.card.id} rev ${written.card.rev} (${proposal.result.changes === 'none' ? 'no item changes' : proposal.result.changes}). Read the cards again before relying on them.`,
-    ];
-    if (userNote) lines.push('User note: ' + userNote);
-    message = withReceipt(lines.join('\n'), {
-      kind: 'project-proposal', id: proposal.id, rev: proposal.version, via: 'card', event: 'approved',
+    message = `✓ Approved: ${quote(title)} (${written.card.id} rev ${written.card.rev})${userNote ? ' — ' + userNote : ''}`;
+    receipt = {
+      v: 1, kind: 'project-proposal', id: proposal.id, rev: proposal.version, via: 'card', event: 'approved',
       answers: { decision: 'approve', ...(userNote ? { note: userNote } : {}) },
       card: written.card.id, cardRev: written.card.rev, changes: proposal.result.changes,
-    });
+    };
   } else if (decision === 'revise') {
     proposal.phase = 'returned';
     proposal.result = { decision: 'revise', note: userNote };
     store.saveProposal(proposal);
-    const lines = [
-      `[Card answer: ${proposal.id} ${quote(title)}]`,
-      `The user asked for changes before approving: ${userNote}. PROJECT-CARDS.md is unchanged. Rewrite the proposal and post a fresh project setting card for approval.`,
-    ];
-    message = withReceipt(lines.join('\n'), {
-      kind: 'project-proposal', id: proposal.id, rev: proposal.version, via: 'card', event: 'revise',
+    message = `✎ Changes requested: ${quote(title)} (${proposal.id}) — ${userNote}`;
+    receipt = {
+      v: 1, kind: 'project-proposal', id: proposal.id, rev: proposal.version, via: 'card', event: 'revise',
       answers: { decision: 'revise', note: userNote },
-    });
+    };
   } else {
     proposal.phase = 'rejected';
     proposal.result = { decision: 'reject', ...(userNote ? { note: userNote } : {}) };
     store.saveProposal(proposal);
-    const lines = [
-      `[Card answer: ${proposal.id} ${quote(title)}]`,
-      'The user rejected the project setting proposal. PROJECT-CARDS.md is unchanged. Do not apply it.',
-    ];
-    if (userNote) lines.push('User note: ' + userNote);
-    message = withReceipt(lines.join('\n'), {
-      kind: 'project-proposal', id: proposal.id, rev: proposal.version, via: 'card', event: 'rejected',
+    message = `× Rejected: ${quote(title)} (${proposal.id})${userNote ? ' — ' + userNote : ''}`;
+    receipt = {
+      v: 1, kind: 'project-proposal', id: proposal.id, rev: proposal.version, via: 'card', event: 'rejected',
       answers: { decision: 'reject', ...(userNote ? { note: userNote } : {}) },
-    });
+    };
   }
-  return { proposal, snapshot: proposalSnapshot(proposal), message };
+  return { proposal, snapshot: proposalSnapshot(proposal), message, receipt };
 }
 
 /** Write one of the model-owned record cards (features, requirements, tasks). */

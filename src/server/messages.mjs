@@ -4,42 +4,45 @@
 export const HELD_LINE = 'The user chose to wait: execution is on hold. Do not change files, run commands, delegate or close the task. Acknowledge in one line and end your turn; only the user resumes it.';
 export const SETTLED_LINE = 'These answers settle the card; do not ask them again. Carry on with what they decide; if they ask you to wait, end your turn.';
 
-export const quote = value => `«${String(value ?? '').replace(/\s+/gu, ' ').trim()}»`;
+const clean = value => String(value ?? '').replace(/\s+/gu, ' ').trim();
+export const quote = value => `«${clean(value)}»`;
 
-function choice(options, value) {
-  const label = options?.find(option => option.value === value)?.label;
-  return label === undefined || label === value ? value : `${value} ${quote(label)}`;
+function optionLabel(options, value) {
+  return clean(options?.find(option => option.value === value)?.label ?? value);
 }
 
-function picked(options, value) {
-  const list = Array.isArray(value) ? value : [value];
-  const values = list.join(', ');
-  const labels = list.map(item => options?.find(option => option.value === item)?.label ?? item).map(quote).join(', ');
-  return Array.isArray(value) ? `[${values}] ${labels}` : choice(options, value);
+function answerSummary(question, answer) {
+  if (answer === undefined || answer === '' || (Array.isArray(answer) && answer.length === 0)) return '';
+  if (answer?.custom) {
+    const custom = quote(answer.custom);
+    if (Array.isArray(answer.values) && answer.values.length > 0) {
+      return [...answer.values.map(item => optionLabel(question.options, item)), custom].join(', ');
+    }
+    return custom;
+  }
+  if (Array.isArray(answer)) return answer.map(item => optionLabel(question.options, item)).join(', ');
+  if (question.type === 'text') return clean(answer);
+  return optionLabel(question.options, answer);
 }
 
 export function receiptLine(receipt) {
   return '[Deep PTC result] ' + JSON.stringify({ v: 1, ...receipt });
 }
 
-// Put the receipt line right after the [Card answer]/[Card button] headline, as DSH does.
+// Legacy helper retained for compatibility with external callers.
 export function withReceipt(text, receipt) {
   const [first, ...rest] = text.split('\n');
   return [first, receiptLine(receipt), ...rest].join('\n');
 }
 
 export function answerText(card, answers, { held = false } = {}) {
-  const lines = [`[Card answer: ${card.id} ${quote(card.title)}]`];
+  const parts = [];
   for (const question of card.questions ?? []) {
-    const answer = answers?.[question.id];
-    const shown = answer === undefined || answer === '' || (Array.isArray(answer) && answer.length === 0) ? '(skipped)'
-      : answer?.custom
-        ? (Array.isArray(answer.values) && answer.values.length > 0 ? `${picked(question.options, answer.values)} + ${quote(answer.custom)}` : quote(answer.custom))
-        : question.type === 'text' ? quote(answer) : picked(question.options, answer);
-    lines.push(`${question.id} = ${shown}    # ${question.prompt}`);
+    const shown = answerSummary(question, answers?.[question.id]);
+    if (shown) parts.push(shown);
   }
-  lines.push(held ? HELD_LINE : SETTLED_LINE);
-  return lines.join('\n');
+  const body = parts.length > 0 ? ` → ${parts.join(' · ')}` : ' (skipped)';
+  return `✓ Answered: ${quote(card.title)}${body}${held ? ' (waiting for user)' : ''}`;
 }
 
 export function fillReply(template, values) {
@@ -50,15 +53,19 @@ export function fillReply(template, values) {
 }
 
 export function replyText(card, action, values = {}, { held = false } = {}) {
-  const head = `[Card button: ${card.id} rev ${card.rev} ${quote(card.title)} → ${action.id} ${quote(action.label ?? action.id)}]`;
-  const lines = [head];
-  if (typeof action.reply === 'string') lines.push(fillReply(action.reply, values));
+  const suffix = held ? ' (waiting for user)' : '';
+  if (typeof action.reply === 'string') {
+    return `✓ ${clean(fillReply(action.reply, values))}${suffix}`;
+  }
+  const pairs = [];
   for (const block of card.blocks ?? []) {
     if ((block?.type !== 'choice' && block?.type !== 'field') || values[block.name] === undefined || values[block.name] === '') continue;
     const value = values[block.name];
-    const label = block.label ? `    # ${block.label}` : '';
-    lines.push(`${block.name} = ${block.type === 'choice' ? picked(block.options, value) : quote(value)}${label}`);
+    const shown = block.type === 'choice'
+      ? (Array.isArray(value) ? value : [value]).map(item => optionLabel(block.options, item)).join(', ')
+      : clean(value);
+    pairs.push(block.label ? `${clean(block.label)}: ${shown}` : shown);
   }
-  if (held) lines.push(HELD_LINE);
-  return lines.join('\n');
+  const detail = pairs.length > 0 ? ` (${pairs.join(' · ')})` : '';
+  return `✓ ${quote(card.title)} → ${clean(action.label ?? action.id)}${detail}${suffix}`;
 }

@@ -157,7 +157,7 @@ export function registerTaskTools({
     if (!uiAvailable()) {
       return `[Deep PTC] This host cannot render the task card, so task ${task.id} v${version} is NOT confirmed. Present this task card as plain text and ask the user to confirm it in the Antigravity App. Do not treat a chat message as confirmation or start work:\n\n${renderTaskText(task)}`;
     }
-    return `[Deep PTC] Task card ${task.id} v${version} «${title}» is posted inline and waits for the user. END YOUR TURN now without starting work or changing anything. The next user message will begin with [Card answer: ${kind}-${version} «...»] and carry a [Deep PTC result] receipt containing taskId and taskVersion. Wait for it. If the user writes in chat instead, use task action=keep when the scope is unchanged or task action=adjust when it changed; never confirm for the user.`;
+    return `[Deep PTC] Task card ${task.id} v${version} «${title}» (${kind}-${version}) is posted inline and waits for the user. END YOUR TURN now without starting work or changing anything. The user's click will arrive as a compact one-line message (e.g. "✓ Confirmed: «${title}» (${task.id} v${version})"). Wait for it. If the user writes in chat instead, use task action=keep when the scope is unchanged or task action=adjust when it changed; never confirm for the user.`;
   };
 
   const executeTask = async (args, extra) => {
@@ -295,7 +295,7 @@ export function registerTaskTools({
         const ws = resolveWorkspaceForTask({}, result.task, result.task.conversationId);
         archived = autoArchiveTask(result.task, { status: 'dropped', summary: args.note || result.event, title: result.task.title, workspace: ws });
       }
-      return ok('Task decision recorded.', { ok: true, task: taskSnapshot(result.task), message: result.message, ...(archived ? { archived } : {}) });
+      return ok('Task decision recorded.', { ok: true, task: taskSnapshot(result.task), message: result.message, receipt: result.receipt, ...(archived ? { archived } : {}) });
     } catch (error) {
       return fail(error.message);
     }

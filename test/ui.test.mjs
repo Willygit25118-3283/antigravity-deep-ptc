@@ -271,16 +271,8 @@ uiTest('question card renders, waits, and sends a DSH-shaped answer message', as
     await frame.getByRole('button', { name: 'Send answer' }).click();
     const message = await waitFor(() => events.messages[0], 6000, 'answer message');
     const text = messageText(message);
-    const lines = text.split('\n');
-    assert.equal(lines[0], '[Card answer: question-1 «Choose a plan»]');
-    assert.ok(lines[1].startsWith('[Deep PTC result] '));
-    const receipt = JSON.parse(lines[1].slice('[Deep PTC result] '.length));
-    assert.equal(receipt.event, 'answered');
-    assert.deepEqual(receipt.answers, { plan: 'full', many: ['e2e'], notes: 'Ship after lunch' });
-    assert.match(text, /plan = full «Full rollout»/);
-    assert.match(text, /many = \[e2e\] «E2E tests»/);
-    assert.match(text, /notes = «Ship after lunch»/);
-    assert.match(text, /These answers settle the card/);
+    assert.equal(text, '✓ Answered: «Choose a plan» → Full rollout · E2E tests · Ship after lunch');
+    assert.ok(!text.includes('[Deep PTC result]'));
     await frame.locator('.dp-chip-done').waitFor({ timeout: 4000 });
     assert.equal(await frame.getByRole('button', { name: 'Send answer' }).count(), 0);
     const answers = await frame.locator('.dp-answer-text').allTextContents();
@@ -339,13 +331,8 @@ uiTest('display card does not wait; action card sends a button receipt', async t
     await af.getByRole('button', { name: 'Deploy', exact: true }).click();
     const message = await waitFor(() => action.events.messages[0], 6000, 'button message');
     const text = messageText(message);
-    const lines = text.split('\n');
-    assert.equal(lines[0], '[Card button: deploy rev 1 «Deploy» → go «Deploy»]');
-    const receipt = JSON.parse(lines[1].slice('[Deep PTC result] '.length));
-    assert.equal(receipt.event, 'action');
-    assert.deepEqual(receipt.values, { plan: 'blue', count: '3' });
-    assert.match(text, /Deploy blue x3/);
-    assert.match(text, /count = «3»/);
+    assert.equal(text, '✓ Deploy blue x3');
+    assert.ok(!text.includes('[Deep PTC result]'));
     await af.locator('.dp-result-text').waitFor({ timeout: 4000 });
     assert.match(await af.locator('.dp-result-text').textContent(), /Sent: Deploy/);
     assert.equal(await af.getByRole('button', { name: 'Deploy', exact: true }).count(), 0);
@@ -400,9 +387,7 @@ uiTest('required question blocks empty submit and Other answers are sent as cust
     await frame.locator('.dp-question[data-qid="why"] [data-text-answer]').fill('It is calm');
     await frame.getByRole('button', { name: 'Send answer' }).click();
     const message = await waitFor(() => host.events.messages[0], 6000, 'custom answer message');
-    const receipt = JSON.parse(messageText(message).split('\n')[1].slice('[Deep PTC result] '.length));
-    assert.deepEqual(receipt.answers, { color: { custom: 'Green' }, why: 'It is calm' });
-    assert.match(messageText(message), /color = «Green»/);
+    assert.equal(messageText(message), '✓ Answered: «Pick one» → «Green» · It is calm');
     assert.deepEqual(host.events.errors, []);
   } finally {
     await host?.close();
@@ -450,12 +435,7 @@ uiTest('task card posts, waits, and confirms through the card', async t => {
     assert.equal(await frame.locator('.dp-task-item').count(), 2);
     await frame.getByRole('button', { name: 'Confirm task' }).click();
     const message = await waitFor(() => host.events.messages[0], 6000, 'task confirmation message');
-    const lines = messageText(message).split('\n');
-    assert.equal(lines[0], '[Card answer: task-confirm-1 «Add dark mode»]');
-    const receipt = JSON.parse(lines[1].slice('[Deep PTC result] '.length));
-    assert.equal(receipt.kind, 'task-confirm');
-    assert.equal(receipt.event, 'confirmed');
-    assert.equal(receipt.taskVersion, 1);
+    assert.equal(messageText(message), '✓ Confirmed: «Add dark mode» (task-1 v1)');
     await frame.locator('.dp-chip-done').waitFor({ timeout: 4000 });
     assert.equal(await frame.getByRole('button', { name: 'Confirm task' }).count(), 0);
     const state = await ctx.client.callTool({ name: 'get_task', arguments: { id } });
@@ -483,11 +463,7 @@ uiTest('task card sends a revise decision with the user note', async t => {
     await frame.locator('[data-dp-task-note]').fill('Add a constraint about saved preferences');
     await frame.getByRole('button', { name: 'Request changes' }).click();
     const message = await waitFor(() => host.events.messages[0], 6000, 'task revise message');
-    const lines = messageText(message).split('\n');
-    assert.equal(lines[0], '[Card answer: task-confirm-1 «Revise me»]');
-    const receipt = JSON.parse(lines[1].slice('[Deep PTC result] '.length));
-    assert.equal(receipt.event, 'revise');
-    assert.equal(receipt.answers.note, 'Add a constraint about saved preferences');
+    assert.equal(messageText(message), '✎ Changes requested: «Revise me» (task-1) — Add a constraint about saved preferences');
     await frame.locator('.dp-chip-draft').waitFor({ timeout: 4000 });
     assert.equal(await frame.getByRole('button', { name: 'Confirm task' }).count(), 0);
     const state = await ctx.client.callTool({ name: 'get_task', arguments: { id } });
@@ -523,12 +499,7 @@ uiTest('task adjustment card shows changes and applies them', async t => {
     assert.ok(await frame.locator('.dp-change').count() >= 2);
     await frame.getByRole('button', { name: 'Apply changes' }).click();
     const message = await waitFor(() => host.events.messages[0], 6000, 'task adjustment message');
-    const lines = messageText(message).split('\n');
-    assert.equal(lines[0], '[Card answer: task-adjust-2 «Sort the list»]');
-    const receipt = JSON.parse(lines[1].slice('[Deep PTC result] '.length));
-    assert.equal(receipt.kind, 'task-adjust');
-    assert.equal(receipt.event, 'confirmed');
-    assert.equal(receipt.taskVersion, 2);
+    assert.equal(messageText(message), '✓ Applied changes: «Sort the list» (task-1 v2)');
     await frame.locator('.dp-chip-done').waitFor({ timeout: 4000 });
     const state = await ctx.client.callTool({ name: 'get_task', arguments: { id } });
     assert.equal(state.structuredContent.task.version, 2);
@@ -558,13 +529,7 @@ uiTest('project proposal card posts, waits, and approves through the card', asyn
     assert.ok(await frame.locator('.dp-change-keep').count() === 0);
     await frame.getByRole('button', { name: 'Approve' }).click();
     const message = await waitFor(() => host.events.messages[0], 6000, 'project approval message');
-    const lines = messageText(message).split('\n');
-    assert.equal(lines[0], '[Card answer: project-proposal-1 «Stack»]');
-    const receipt = JSON.parse(lines[1].slice('[Deep PTC result] '.length));
-    assert.equal(receipt.kind, 'project-proposal');
-    assert.equal(receipt.event, 'approved');
-    assert.equal(receipt.card, 'stack');
-    assert.equal(receipt.cardRev, 1);
+    assert.equal(messageText(message), '✓ Approved: «Stack» (stack rev 1)');
     await frame.locator('.dp-chip-done').waitFor({ timeout: 4000 });
     assert.equal(await frame.getByRole('button', { name: 'Approve' }).count(), 0);
     const state = await ctx.client.callTool({ name: 'project_cards', arguments: { action: 'read', workspace: ws, card: 'stack' } });
@@ -593,11 +558,7 @@ uiTest('project proposal card sends a revise note and picks up an outside decisi
     await frame.locator('[data-dp-project-note]').fill('Also mention the docs update');
     await frame.getByRole('button', { name: 'Request changes' }).click();
     const message = await waitFor(() => host.events.messages[0], 6000, 'project revise message');
-    const lines = messageText(message).split('\n');
-    assert.equal(lines[0], '[Card answer: project-proposal-1 «Workflow»]');
-    const receipt = JSON.parse(lines[1].slice('[Deep PTC result] '.length));
-    assert.equal(receipt.event, 'revise');
-    assert.equal(receipt.answers.note, 'Also mention the docs update');
+    assert.equal(messageText(message), '✎ Changes requested: «Workflow» (project-proposal-1) — Also mention the docs update');
     await frame.locator('.dp-chip-draft').waitFor({ timeout: 4000 });
     assert.equal(await frame.getByRole('button', { name: 'Approve' }).count(), 0);
     assert.equal(fs.existsSync(path.join(ws, 'PROJECT-CARDS.md')), false);
@@ -652,8 +613,7 @@ uiTest('UI fixes: task external revise updates instead of superseded, multi+Othe
     await qHost.frame.locator('.dp-question[data-qid="checks"] [data-custom-text]').fill('Smoke');
     await qHost.frame.getByRole('button', { name: 'Send answer' }).click();
     const qMsg = await waitFor(() => qHost.events.messages[0], 6000, 'multi+Other answer');
-    const qReceipt = JSON.parse(messageText(qMsg).split('\n')[1].slice('[Deep PTC result] '.length));
-    assert.deepEqual(qReceipt.answers.checks, { values: ['unit'], custom: 'Smoke' });
+    assert.equal(messageText(qMsg), '✓ Answered: «Checks» → Unit, «Smoke»');
     await qHost.frame.locator('.dp-chip-done').waitFor({ timeout: 4000 });
     assert.match(await qHost.frame.locator('.dp-answer-text').textContent(), /Unit, “Smoke”/);
     assert.deepEqual(qHost.events.errors, []);
@@ -671,8 +631,7 @@ uiTest('UI fixes: task external revise updates instead of superseded, multi+Othe
     await box.uncheck();
     await cardHost.frame.getByRole('button', { name: 'Submit' }).click();
     const cMsg = await waitFor(() => cardHost.events.messages[0], 6000, 'cleared multi choice message');
-    const cReceipt = JSON.parse(messageText(cMsg).split('\n')[1].slice('[Deep PTC result] '.length));
-    assert.equal(cReceipt.values, undefined);
+    assert.equal(messageText(cMsg), '✓ «Clear test» → Submit');
     assert.deepEqual(cardHost.events.errors, []);
   } finally {
     await taskHost?.close();
@@ -700,8 +659,7 @@ uiTest('batch 2/3 UI: per-item notes, selective adjust ticks, table filter/sort,
     await taskHost.frame.locator('[data-dp-item-note="G1"]').fill('Add version check');
     await taskHost.frame.getByRole('button', { name: 'Request changes' }).click();
     const revMsg = await waitFor(() => taskHost.events.messages[0], 6000, 'item-note revise message');
-    const revReceipt = JSON.parse(messageText(revMsg).split('\n')[1].slice('[Deep PTC result] '.length));
-    assert.deepEqual(revReceipt.answers.notes, { G1: 'Add version check' });
+    assert.equal(messageText(revMsg), '✎ Changes requested: «Per-item notes» (task-1) — G1: Add version check');
     assert.deepEqual(taskHost.events.errors, []);
 
     // 2. Address feedback, confirm, then selectively apply 1 of 2 adjust rows.
@@ -716,8 +674,7 @@ uiTest('batch 2/3 UI: per-item notes, selective adjust ticks, table filter/sort,
     await adjHost.frame.locator('[data-dp-adjust-row="0"]').uncheck();
     await adjHost.frame.getByRole('button', { name: 'Apply changes' }).click();
     const adjMsg = await waitFor(() => adjHost.events.messages[0], 6000, 'partial adjust message');
-    const adjReceipt = JSON.parse(messageText(adjMsg).split('\n')[1].slice('[Deep PTC result] '.length));
-    assert.deepEqual(adjReceipt.answers.skipped, ['G1']);
+    assert.equal(messageText(adjMsg), '✓ Applied changes: «Per-item notes» (task-1 v2) (skipped: G1)');
     await adjHost.frame.locator('.dp-meter').waitFor({ timeout: 4000 });
     assert.deepEqual(adjHost.events.errors, []);
 

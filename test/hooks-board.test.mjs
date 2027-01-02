@@ -9,11 +9,6 @@ import { parseDoc } from '../src/server/project-cards.mjs';
 
 const textOf = result => (result.content ?? []).filter(item => item.type === 'text').map(item => item.text).join('\n');
 const call = (ctx, name, args) => ctx.client.callTool({ name, arguments: args });
-function receiptOf(message) {
-  const line = message.split('\n').find(item => item.startsWith('[Deep PTC result] '));
-  assert.ok(line, 'message has a [Deep PTC result] line');
-  return JSON.parse(line.slice('[Deep PTC result] '.length));
-}
 
 test('hooks: PreToolUse gates mutating tools per conversation and PreInvocation injects context once per turn', async () => {
   const ctx = await connect();
@@ -148,7 +143,8 @@ test('batch 2: per-item feedback guard, selective adjust rows, and host shutdown
     // Revise with per-item feedback only (no overall note required).
     const rev = await call(ctx, 'task_decision', { id: tid, version: 1, decision: 'revise', itemNotes: { G1: 'Be more specific' } });
     assert.ok(!rev.isError, textOf(rev));
-    assert.deepEqual(receiptOf(rev.structuredContent.message).answers.notes, { G1: 'Be more specific' });
+    assert.deepEqual(rev.structuredContent.receipt.answers.notes, { G1: 'Be more specific' });
+    assert.equal(rev.structuredContent.message, '✎ Changes requested: «Feedback task» (task-1) — G1: Be more specific');
 
     // Re-proposing before addressing G1 is blocked.
     const blocked = await call(ctx, 'task', { action: 'propose', id: tid });
@@ -170,7 +166,8 @@ test('batch 2: per-item feedback guard, selective adjust rows, and host shutdown
     assert.ok(!partial.isError, textOf(partial));
     assert.equal(partial.structuredContent.task.items.find(i => i.id === 'G1').text, 'Goal one, tightened', 'unchecked edit was skipped');
     assert.ok(partial.structuredContent.task.items.some(i => i.text === 'Extra context'), 'checked add was applied');
-    assert.deepEqual(receiptOf(partial.structuredContent.message).answers.skipped, ['G1']);
+    assert.deepEqual(partial.structuredContent.receipt.answers.skipped, ['G1']);
+    assert.equal(partial.structuredContent.message, '✓ Applied changes: «Feedback task» (task-1 v2) (skipped: G1)');
 
     // Host shutdown guard refuses confirm.
     const shut = await call(ctx, 'task_manage', { action: 'file', new: true, title: 'Restart host', requiresHostShutdown: true, items: [
